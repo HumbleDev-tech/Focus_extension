@@ -158,11 +158,11 @@ globalThis.Libertad = globalThis.Libertad || {};
         /* Shelves and Containers */
         ytd-reel-shelf-renderer,
         ytd-rich-shelf-renderer[is-shorts],
-        grid-shelf-view-model:has(:is(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, a[href*="/shorts/"])),
-        ytd-shelf-renderer:has(:is(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, a[href*="/shorts/"])),
+        grid-shelf-view-model:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, a[href*="/shorts/"]),
+        ytd-shelf-renderer:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, a[href*="/shorts/"]),
         ytd-rich-section-renderer:has(ytd-reel-shelf-renderer),
         ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
-        ytd-rich-section-renderer:has(grid-shelf-view-model:has(:is(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, a[href*="/shorts/"]))),
+        ytd-rich-section-renderer:has(grid-shelf-view-model ytm-shorts-lockup-view-model, grid-shelf-view-model ytm-shorts-lockup-view-model-v2, grid-shelf-view-model a[href*="/shorts/"]),
 
         /* Navigation Drawer & Guide */
         ytd-guide-entry-renderer:has(a[title*="Shorts" i]),
