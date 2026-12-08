@@ -173,6 +173,7 @@ document.addEventListener('DOMContentLoaded', () => {
     hideMoreActions: document.getElementById('toggleMoreActions'),
     // Cleaner: Feeds & Navigation
     hideMerchShelf: document.getElementById('toggleMerchShelf'),
+    hideMembersOnly: document.getElementById('toggleMembersOnly'),
     hideLiveChat: document.getElementById('toggleLiveChat'),
     hideExplore: document.getElementById('toggleExplore'),
     hideWatchPlay: document.getElementById('toggleWatchPlay'),

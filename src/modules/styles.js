@@ -158,8 +158,11 @@ globalThis.Libertad = globalThis.Libertad || {};
         /* Shelves and Containers */
         ytd-reel-shelf-renderer,
         ytd-rich-shelf-renderer[is-shorts],
+        grid-shelf-view-model:has(:is(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, a[href*="/shorts/"])),
+        ytd-shelf-renderer:has(:is(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, a[href*="/shorts/"])),
         ytd-rich-section-renderer:has(ytd-reel-shelf-renderer),
         ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+        ytd-rich-section-renderer:has(grid-shelf-view-model:has(:is(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, a[href*="/shorts/"]))),
 
         /* Navigation Drawer & Guide */
         ytd-guide-entry-renderer:has(a[title*="Shorts" i]),
@@ -309,7 +312,7 @@ globalThis.Libertad = globalThis.Libertad || {};
       `);
     }
 
-    // Ask AI Assistant Button (Scoped strictly to watch metadata and conversational AI elements)
+    // Ask AI Assistant Button & AI Video Summaries (Scoped to watch metadata, search summaries, and conversational AI elements)
     if (settings.hideAskAi) {
       rules.push(`
         ytd-conversational-ai-view-model,
@@ -318,6 +321,13 @@ globalThis.Libertad = globalThis.Libertad || {};
         [component-id*="conversational_ai"],
         [target-id*="conversational"],
         #conversational-ai,
+        ytd-expandable-metadata-renderer[has-video-summary],
+        ytd-expandable-metadata-renderer:has(:is(#video-summary, ytd-video-summary-renderer, [component-id*="video_summary" i], [target-id*="video-summary" i], yt-icon[icon*="sparkle"])),
+        ytd-video-summary-renderer,
+        #video-summary,
+        [component-id*="video_summary" i],
+        [target-id*="video-summary" i],
+        .ytdTalkToRecsFlowRendererFlowContent,
         :is(ytd-watch-metadata, watch-metadata-view-model, #actions) :is(yt-button-view-model, yt-button-shape, ytd-button-renderer):has(
           :is(
             yt-icon[icon*="sparkle"],
@@ -490,6 +500,24 @@ globalThis.Libertad = globalThis.Libertad || {};
         [target-id*="shopping"],
         [target-id*="merch"],
         ytd-product-shelf-renderer {
+          display: none !important;
+        }
+      `);
+    }
+
+    // Members-Only Videos (Feeds, Subscriptions, Search, Channels, and Related Sidebar)
+    if (settings.hideMembersOnly) {
+      rules.push(`
+        [data-libertad-members-only="true"],
+        :is(ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-compact-video-renderer, yt-lockup-view-model, ytd-playlist-video-renderer):has(
+          :is(
+            .badge-style-type-members-only,
+            ytd-badge-supported-renderer[aria-label*="members only" i],
+            ytd-badge-supported-renderer[aria-label*="solo para miembros" i],
+            ytd-badge-supported-renderer[aria-label*="somente para membros" i],
+            ytd-badge-supported-renderer[aria-label*="apenas para membros" i]
+          )
+        ) {
           display: none !important;
         }
       `);
@@ -1499,6 +1527,8 @@ globalThis.Libertad = globalThis.Libertad || {};
     lastAutoplayHandledUrl = null;
     clearHypeScanTimer();
     restoreHypeElements();
+    clearMembersOnlyScanTimer();
+    restoreMembersOnlyElements();
     // Give the persistent sidebar entries a fresh chance on every route.
     const checkedEntries = document.querySelectorAll(
       '[data-libertad-watchplay-checked]',
@@ -2245,6 +2275,127 @@ globalThis.Libertad = globalThis.Libertad || {};
     }, 300);
   }
 
+  // Reversible DOM cleaner for Members-Only video cards across feeds, search, channels, and sidebar
+  const MEMBERS_ONLY_LABELS = new Set([
+    'members only',
+    'members first',
+    'solo para miembros',
+    'exclusivo para miembros',
+    'primero para miembros',
+    'somente para membros',
+    'apenas para membros',
+    'para membros',
+    'réservé aux membres',
+    'nur für mitglieder',
+    'solo per gli abbonati',
+    'alleen voor leden',
+    'メンバー限定',
+    '회원 전용',
+  ]);
+
+  function restoreMembersOnlyElements() {
+    const tagged = document.querySelectorAll(
+      '[data-libertad-members-only="true"]',
+    );
+    for (let i = 0; i < tagged.length; i++) {
+      tagged[i].removeAttribute('data-libertad-members-only');
+      tagged[i].classList.remove('libertad-force-hide');
+    }
+  }
+
+  function cleanMembersOnly(settings) {
+    if (!settings?.hideMembersOnly) {
+      restoreMembersOnlyElements();
+      return;
+    }
+
+    try {
+      const root =
+        (window.location.pathname === '/watch'
+          ? document.querySelector(
+              'ytd-watch-flexy:not([hidden]) #secondary',
+            ) || document.querySelector('ytd-watch-flexy:not([hidden])')
+          : document.querySelector('ytd-browse:not([hidden])') ||
+            document.querySelector('ytd-search:not([hidden])')) ||
+        document.querySelector('ytd-page-manager') ||
+        document;
+
+      const matches = new Set();
+      const badges = root.querySelectorAll(
+        '.yt-badge-shape__text, .badge-style-type-members-only, ytd-badge-supported-renderer, yt-badge-view-model',
+      );
+
+      for (let i = 0; i < badges.length; i++) {
+        const badge = badges[i];
+        const isMembersClass = badge.classList?.contains(
+          'badge-style-type-members-only',
+        );
+        let isMatch = isMembersClass;
+        if (!isMatch) {
+          const text = (badge.textContent || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+          const aria = (badge.getAttribute('aria-label') || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+          isMatch =
+            MEMBERS_ONLY_LABELS.has(text) || MEMBERS_ONLY_LABELS.has(aria);
+        }
+        if (!isMatch) continue;
+        const card = badge.closest(
+          'ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-compact-video-renderer, yt-lockup-view-model, ytd-playlist-video-renderer',
+        );
+        if (card) {
+          matches.add(card);
+        }
+      }
+
+      const currentlyTagged = document.querySelectorAll(
+        '[data-libertad-members-only="true"]',
+      );
+      for (let i = 0; i < currentlyTagged.length; i++) {
+        const node = currentlyTagged[i];
+        if (!matches.has(node)) {
+          node.removeAttribute('data-libertad-members-only');
+          node.classList.remove('libertad-force-hide');
+        }
+      }
+
+      matches.forEach((node) => {
+        if (node.getAttribute('data-libertad-members-only') !== 'true') {
+          node.setAttribute('data-libertad-members-only', 'true');
+        }
+        node.classList.add('libertad-force-hide');
+      });
+    } catch (_) {}
+  }
+
+  let membersOnlyScanTimer = null;
+  let pendingMembersOnlySettings = null;
+
+  function clearMembersOnlyScanTimer() {
+    if (membersOnlyScanTimer) {
+      clearTimeout(membersOnlyScanTimer);
+      membersOnlyScanTimer = null;
+    }
+    pendingMembersOnlySettings = null;
+  }
+
+  function scheduleMembersOnlyClean(settings) {
+    pendingMembersOnlySettings = settings;
+    if (membersOnlyScanTimer) return;
+    membersOnlyScanTimer = setTimeout(() => {
+      membersOnlyScanTimer = null;
+      const targetSettings = pendingMembersOnlySettings;
+      pendingMembersOnlySettings = null;
+      if (targetSettings) {
+        cleanMembersOnly(targetSettings);
+      }
+    }, 300);
+  }
+
   // Physical DOM switch sync for Autoplay suppression
   function cleanAutoplay(settings) {
     // Clicking the native autoplay toggle is a player state change: it must
@@ -2361,6 +2512,8 @@ globalThis.Libertad = globalThis.Libertad || {};
       applyStyles(settings);
       clearHypeScanTimer();
       cleanHype(settings);
+      clearMembersOnlyScanTimer();
+      cleanMembersOnly(settings);
       cleanLiveChat(settings);
       cleanExplore(settings);
       cleanAutoplay(settings);
@@ -2384,6 +2537,8 @@ globalThis.Libertad = globalThis.Libertad || {};
         applyStyles(settings);
         clearHypeScanTimer();
         cleanHype(settings);
+        clearMembersOnlyScanTimer();
+        cleanMembersOnly(settings);
         cleanLiveChat(settings);
         cleanExplore(settings);
         cleanAutoplay(settings);
@@ -2418,6 +2573,8 @@ globalThis.Libertad = globalThis.Libertad || {};
       applyStyles(newSettings);
       clearHypeScanTimer();
       cleanHype(newSettings);
+      clearMembersOnlyScanTimer();
+      cleanMembersOnly(newSettings);
       cleanLiveChat(newSettings);
       cleanExplore(newSettings);
       cleanAutoplay(newSettings);
@@ -2432,6 +2589,10 @@ globalThis.Libertad = globalThis.Libertad || {};
     onDomMutation(settings) {
       const activePath = window.location.pathname;
       const activeHref = window.location.href;
+
+      if (settings?.hideMembersOnly) {
+        scheduleMembersOnlyClean(settings);
+      }
 
       if (settings?.hideExplore) {
         const isWatch =
@@ -2472,6 +2633,7 @@ globalThis.Libertad = globalThis.Libertad || {};
 
       // Restore every DOM mutation this module performed
       restoreHypeElements();
+      restoreMembersOnlyElements();
       restoreLiveChatElements();
       cleanExplore({ hideExplore: false });
       restoreAutoplayIfSuppressed();
@@ -2484,6 +2646,7 @@ globalThis.Libertad = globalThis.Libertad || {};
 
       // Cancel pending timers last: the restore passes above may schedule one
       clearHypeScanTimer();
+      clearMembersOnlyScanTimer();
       if (chatResizeTimer) {
         clearTimeout(chatResizeTimer);
         chatResizeTimer = null;
