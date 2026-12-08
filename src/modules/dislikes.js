@@ -346,15 +346,34 @@ globalThis.Libertad = globalThis.Libertad || {};
 
   let lastDislikeBtn = null;
   let currentPollingVid = null;
+  let rateLimitCooldownUntil = 0;
+  let failedVid = null;
+  let failedAttempts = 0;
+  let retryAfterTs = 0;
 
-  // SPA Lifecycle Reset
-  function resetDislikesNavigation() {
-    lastDislikeBtn = null;
+  function formatDislikeCount(count, lang) {
+    const formatNum = globalThis.Libertad?.formatNumber;
+    if (typeof formatNum === 'function') {
+      return formatNum(count, lang);
+    }
+    return String(count);
+  }
+
+  function stopDislikePolling() {
     if (dislikePollTimer) {
       clearInterval(dislikePollTimer);
       dislikePollTimer = null;
     }
     currentPollingVid = null;
+  }
+
+  // SPA Lifecycle Reset
+  function resetDislikesNavigation() {
+    lastDislikeBtn = null;
+    stopDislikePolling();
+    failedVid = null;
+    failedAttempts = 0;
+    retryAfterTs = 0;
     inFlightDislikes.clear();
     removeDislikeBadge();
   }
@@ -362,26 +381,27 @@ globalThis.Libertad = globalThis.Libertad || {};
   // Polling helper to guarantee injection as soon as YouTube renders the watch action buttons
   function pollForDislikeButton(settings, targetVideoId) {
     if (!settings?.showDislikes || settings?.hideLikeDislike) {
-      if (dislikePollTimer) {
-        clearInterval(dislikePollTimer);
-        dislikePollTimer = null;
-        currentPollingVid = null;
-      }
+      stopDislikePolling();
       return;
     }
 
     const vid = targetVideoId || getVideoId(window.location.href);
     if (!vid) return;
 
+    if (
+      Date.now() < rateLimitCooldownUntil ||
+      (failedVid === vid && failedAttempts >= 2)
+    ) {
+      stopDislikePolling();
+      return;
+    }
+
     // Fast bailout: if already polling for this specific video, allow the existing interval to proceed
     if (dislikePollTimer && currentPollingVid === vid) {
       return;
     }
 
-    if (dislikePollTimer) {
-      clearInterval(dislikePollTimer);
-      dislikePollTimer = null;
-    }
+    stopDislikePolling();
     currentPollingVid = vid;
 
     // Eagerly trigger API fetch so data is ready in cache
@@ -394,18 +414,22 @@ globalThis.Libertad = globalThis.Libertad || {};
 
       // Abort if route changed or max polling attempts (12 seconds) reached
       if (currentVid !== vid || dislikePollAttempts > 40) {
-        clearInterval(dislikePollTimer);
-        dislikePollTimer = null;
-        currentPollingVid = null;
+        stopDislikePolling();
+        return;
+      }
+
+      if (
+        Date.now() < rateLimitCooldownUntil ||
+        (failedVid === vid && failedAttempts >= 2)
+      ) {
+        stopDislikePolling();
         return;
       }
 
       // The API already answered "no data" for this video: the badge will
       // never appear, so stop the timer instead of polling for 12 seconds.
-      if (dislikeCache.has(vid) && !dislikeCache.get(vid)) {
-        clearInterval(dislikePollTimer);
-        dislikePollTimer = null;
-        currentPollingVid = null;
+      if (dislikeCache.has(vid) && typeof dislikeCache.get(vid) !== 'number') {
+        stopDislikePolling();
         return;
       }
 
@@ -413,9 +437,7 @@ globalThis.Libertad = globalThis.Libertad || {};
       if (btn) {
         const badge = btn.querySelector('.libertad-dislike-badge');
         if (badge && badge.getAttribute('data-video-id') === vid) {
-          clearInterval(dislikePollTimer);
-          dislikePollTimer = null;
-          currentPollingVid = null;
+          stopDislikePolling();
           return;
         }
 
@@ -444,13 +466,25 @@ globalThis.Libertad = globalThis.Libertad || {};
     const dislikeButton = findDislikeButton();
     if (dislikeCache.has(videoId)) {
       const cached = dislikeCache.get(videoId);
-      if (cached) {
+      if (typeof cached === 'number') {
         if (dislikeButton) {
-          injectDislikeBadge(dislikeButton, cached, videoId);
+          injectDislikeBadge(
+            dislikeButton,
+            formatDislikeCount(cached, settings?.lang),
+            videoId,
+          );
         }
       } else {
         removeDislikeBadge();
       }
+      return;
+    }
+
+    if (
+      Date.now() < rateLimitCooldownUntil ||
+      (failedVid === videoId &&
+        (failedAttempts >= 2 || Date.now() < retryAfterTs))
+    ) {
       return;
     }
 
@@ -476,6 +510,8 @@ globalThis.Libertad = globalThis.Libertad || {};
               resolve({ ok: true, data: res.data });
             } else if (res?.notFound) {
               resolve({ ok: false, notFound: true });
+            } else if (res?.rateLimited) {
+              resolve({ ok: false, rateLimited: true });
             } else {
               resolve({ ok: false, transient: true });
             }
@@ -501,13 +537,14 @@ globalThis.Libertad = globalThis.Libertad || {};
           result.data &&
           typeof result.data.dislikes === 'number'
         ) {
-          const formatNum =
-            globalThis.Libertad.formatNumber ||
-            function (n) {
-              return n.toString();
-            };
-          const formatted = formatNum(result.data.dislikes, active?.lang);
-          dislikeCache.set(videoId, formatted);
+          failedVid = null;
+          failedAttempts = 0;
+          retryAfterTs = 0;
+          dislikeCache.set(videoId, result.data.dislikes);
+          const formatted = formatDislikeCount(
+            result.data.dislikes,
+            active?.lang,
+          );
           if (featureEnabled && currentVideoId === videoId) {
             const currentBtn = findDislikeButton();
             if (currentBtn) {
@@ -517,12 +554,28 @@ globalThis.Libertad = globalThis.Libertad || {};
             removeDislikeBadge();
           }
         } else if (result?.notFound) {
+          failedVid = null;
+          failedAttempts = 0;
+          retryAfterTs = 0;
           // Explicit 404 from community API: safe to cache as false to avoid repeated lookups
           dislikeCache.set(videoId, false);
           if (currentVideoId === videoId) {
             removeDislikeBadge();
           }
+        } else if (result?.rateLimited) {
+          rateLimitCooldownUntil = Date.now() + 60000;
+          stopDislikePolling();
         } else {
+          if (failedVid !== videoId) {
+            failedVid = videoId;
+            failedAttempts = 1;
+          } else {
+            failedAttempts++;
+          }
+          retryAfterTs = Date.now() + Math.min(3000 * failedAttempts, 10000);
+          if (failedAttempts >= 2) {
+            stopDislikePolling();
+          }
           // Transient failure (network error, timeout, 5xx): do NOT poison cache!
           // Remove any stale badge belonging to an older video
           if (currentVideoId === videoId) {
@@ -574,10 +627,20 @@ globalThis.Libertad = globalThis.Libertad || {};
       moduleHydrated = true;
       currentModuleSettings = settings;
       const showChanged =
-        changes && ('showDislikes' in changes || 'hideLikeDislike' in changes);
+        changes &&
+        ('showDislikes' in changes ||
+          'hideLikeDislike' in changes ||
+          'lang' in changes);
       if (showChanged || !changes) {
         if (!settings?.showDislikes || settings?.hideLikeDislike) {
           resetDislikesNavigation();
+        } else if (
+          changes &&
+          'lang' in changes &&
+          !('showDislikes' in changes) &&
+          !('hideLikeDislike' in changes)
+        ) {
+          updateDislikeCount(settings);
         } else {
           pollForDislikeButton(settings);
         }

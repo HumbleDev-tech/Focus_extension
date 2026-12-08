@@ -61,6 +61,7 @@ globalThis.Libertad = globalThis.Libertad || {};
   let feedIntersectionObserver = null;
   let untranslateDebounceTimer = null;
   let metadataRequestTimer = null;
+  let oembedCooldownUntil = 0;
   const titleHealTimers = new Map();
 
   // Helper to send command to Main World Agent
@@ -208,6 +209,9 @@ globalThis.Libertad = globalThis.Libertad || {};
     if (inFlightTitles.has(videoId)) {
       return inFlightTitles.get(videoId);
     }
+    if (Date.now() < oembedCooldownUntil) {
+      return null;
+    }
 
     const fetchPromise = (async () => {
       // 1. Direct same-origin oEmbed fetch (~25ms response).
@@ -218,7 +222,14 @@ globalThis.Libertad = globalThis.Libertad || {};
       const timeout = setTimeout(() => controller.abort(), 5000);
       try {
         const oembedUrl = `/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + videoId)}&format=json`;
-        const res = await fetch(oembedUrl, { signal: controller.signal });
+        const res = await fetch(oembedUrl, {
+          signal: controller.signal,
+          credentials: 'omit',
+        });
+        if (res.status === 429) {
+          oembedCooldownUntil = Date.now() + 30000;
+          return null;
+        }
         if (res.ok) {
           const data = await res.json();
           if (data?.title) {
@@ -264,8 +275,11 @@ globalThis.Libertad = globalThis.Libertad || {};
                 // Definitive 404 from background worker: safe to cache as false to avoid repeated lookups
                 titlesCache.set(videoId, false);
                 resolve(null);
+              } else if (res?.rateLimited) {
+                oembedCooldownUntil = Date.now() + 30000;
+                resolve(null);
               } else {
-                // Transient failure (network error, timeout, 429): do NOT poison cache!
+                // Transient failure (network error, timeout, 5xx): do NOT poison cache!
                 resolve(null);
               }
             },
@@ -364,6 +378,7 @@ globalThis.Libertad = globalThis.Libertad || {};
         modified = true;
       }
       if (node.parentElement && node.parentElement.tagName === 'H1') {
+        captureOriginalTitleAttr(node.parentElement);
         node.parentElement.setAttribute('title', clean);
       }
     });
@@ -447,7 +462,13 @@ globalThis.Libertad = globalThis.Libertad || {};
   }
 
   function getAllVideoTitleNodes() {
+    const isWatch = window.location.pathname === '/watch';
     const root =
+      (isWatch
+        ? document.querySelector('ytd-watch-flexy:not([hidden]) #secondary') ||
+          document.querySelector('ytd-watch-flexy:not([hidden])')
+        : document.querySelector('ytd-browse:not([hidden])') ||
+          document.querySelector('ytd-search:not([hidden])')) ||
       document.querySelector('ytd-page-manager') ||
       document.querySelector('#contents') ||
       document.body;
@@ -462,7 +483,7 @@ globalThis.Libertad = globalThis.Libertad || {};
       const el = elements[i];
       if (
         el.closest(
-          'ytd-watch-metadata, #above-the-fold, #thumbnail, ytd-thumbnail, [class*="content-image"], [class*="thumbnail"], ytd-playlist-thumbnail',
+          'ytd-browse[hidden], ytd-search[hidden], ytd-watch-flexy[hidden], ytd-watch-metadata, #above-the-fold, #thumbnail, ytd-thumbnail, [class*="content-image"], [class*="thumbnail"], ytd-playlist-thumbnail',
         )
       ) {
         continue;
@@ -543,6 +564,21 @@ globalThis.Libertad = globalThis.Libertad || {};
     return true;
   }
 
+  function captureOriginalTitleAttr(el) {
+    if (!el || el.dataset.libertadOrigTitle !== undefined) return;
+    el.dataset.libertadOrigTitle = el.getAttribute('title') ?? '';
+  }
+
+  function restoreOriginalTitleAttr(el) {
+    if (!el || el.dataset.libertadOrigTitle === undefined) return;
+    if (el.dataset.libertadOrigTitle) {
+      el.setAttribute('title', el.dataset.libertadOrigTitle);
+    } else {
+      el.removeAttribute('title');
+    }
+    delete el.dataset.libertadOrigTitle;
+  }
+
   // Captures the localized text before this module overwrites it. Only the
   // first capture wins: later writes (heals, re-renders) must keep the
   // original localized text, not the already translated one.
@@ -553,6 +589,7 @@ globalThis.Libertad = globalThis.Libertad || {};
     // restore wipe the text YouTube rendered in the meantime.
     if (!text?.trim()) return;
     node.dataset.libertadOrigText = text;
+    captureOriginalTitleAttr(node);
   }
 
   // Reverts every text this module rewrote (titles, description, chapters)
@@ -571,9 +608,10 @@ globalThis.Libertad = globalThis.Libertad || {};
       const restored = setTitleText(node, node.dataset.libertadOrigText);
       if (restored) {
         delete node.dataset.libertadOrigText;
-        node.removeAttribute('title');
-        if (node.parentElement?.tagName === 'H1') {
-          node.parentElement.removeAttribute('title');
+        let titleOwner = node;
+        for (let up = 0; up < 3 && titleOwner; up++) {
+          restoreOriginalTitleAttr(titleOwner);
+          titleOwner = titleOwner.parentElement;
         }
       }
       delete node.dataset.libertadOrigApplied;
@@ -664,6 +702,7 @@ globalThis.Libertad = globalThis.Libertad || {};
     titleNode.dataset.libertadApplied = videoId;
     delete titleNode.dataset.libertadPendingId;
     delete titleNode.dataset.libertadFetchTries;
+    captureOriginalTitleAttr(titleNode);
     titleNode.setAttribute('title', clean);
     titleNode.removeAttribute('is-empty');
     scheduleTitleHeal(titleNode, clean, videoId);
@@ -736,6 +775,7 @@ globalThis.Libertad = globalThis.Libertad || {};
   // Schedules one more pass after a failed lookup so the retry does not
   // depend on the page mutating again.
   function scheduleFeedRetry() {
+    if (Date.now() < oembedCooldownUntil) return;
     if (feedRetryTimer) return;
     feedRetryTimer = setTimeout(() => {
       feedRetryTimer = null;
@@ -747,6 +787,16 @@ globalThis.Libertad = globalThis.Libertad || {};
   function processFeedFetchQueue() {
     if (activeFeedFetches >= MAX_CONCURRENT_FEED_FETCHES) return;
     if (feedFetchQueue.length === 0) return;
+
+    const cooldownRemaining = oembedCooldownUntil - Date.now();
+    if (cooldownRemaining > 0) {
+      if (feedThrottleTimer) return;
+      feedThrottleTimer = setTimeout(() => {
+        feedThrottleTimer = null;
+        processFeedFetchQueue();
+      }, cooldownRemaining);
+      return;
+    }
 
     // Space the requests out: a feed that renders twenty cards at once
     // would otherwise hit YouTube's own limiter.

@@ -392,6 +392,46 @@ globalThis.Libertad = globalThis.Libertad || {};
       `);
     }
 
+    // Hype Button & Hype Points Metric
+    if (settings.hideHype) {
+      rules.push(`
+        hype-button-view-model,
+        ytd-hype-button-renderer,
+        watch-metadata-view-model hype-button-view-model,
+        [component-id*="hype" i],
+        [target-id*="hype" i],
+        [data-libertad-hype="true"],
+        :is(#actions, #top-level-buttons-computed, #flexible-item-buttons, ytd-watch-metadata ytd-menu-renderer, watch-metadata-view-model ytd-menu-renderer) :is(yt-button-view-model, button-view-model, yt-button-shape, ytd-button-renderer, button):has(
+          :is(
+            yt-icon[icon*="hype" i],
+            [aria-label*="hype" i],
+            [title*="hype" i],
+            [aria-label*="impulsar" i],
+            [aria-label*="ハイプ"]
+          )
+        ),
+        :is(#actions, #top-level-buttons-computed, #flexible-item-buttons, ytd-watch-metadata ytd-menu-renderer, watch-metadata-view-model ytd-menu-renderer) button:is(
+          [aria-label*="hype" i],
+          [title*="hype" i],
+          [aria-label*="impulsar" i],
+          [aria-label*="ハイプ"]
+        ),
+        :is(ytd-menu-service-item-renderer, ytd-menu-navigation-item-renderer, ytd-menu-popup-renderer yt-list-item-view-model, ytd-menu-popup-renderer tp-yt-paper-item):has(
+          :is(
+            yt-icon[icon*="hype" i],
+            [aria-label*="hype" i],
+            [title*="hype" i],
+            [aria-label*="impulsar" i],
+            [aria-label*="ハイプ"]
+          )
+        ),
+        ytd-factoid-renderer:has([aria-label*="hype" i]),
+        ytd-factoid-renderer:has([title*="hype" i]) {
+          display: none !important;
+        }
+      `);
+    }
+
     // Share Button (Scoped strictly to watch metadata)
     if (settings.hideShare) {
       rules.push(`
@@ -824,14 +864,42 @@ globalThis.Libertad = globalThis.Libertad || {};
       `);
     }
 
-    // Left Drawer Trending Links
+    // Left Drawer Trending, Charts & Hype Leaderboard Links
     if (settings.hideTrending) {
       rules.push(`
-        ytd-guide-entry-renderer:has(a[href*="/feed/trending"]),
-        ytd-mini-guide-entry-renderer:has(a[href*="/feed/trending"]),
-        ytd-guide-entry-renderer:has(a[title*="Trending" i]),
-        ytd-guide-entry-renderer:has(a[title*="Tendencias" i]),
-        ytd-guide-entry-renderer:has(a[title*="Em alta" i]) {
+        :is(ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer, yt-list-item-view-model):has(
+          a:is(
+            [href*="/feed/trending"],
+            [href*="/feed/hype"],
+            [href*="/feed/charts"],
+            [href*="charts.youtube.com"]
+          )
+        ),
+        :is(ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer):not(:has(a:is([href^="/@"], [href*="/channel/"], [href*="list="]))):has(
+          :is(
+            a[title*="Trending" i],
+            a[title*="Tendencias" i],
+            a[title*="Em alta" i],
+            a[title*="Charts" i],
+            a[title*="Listas de éxitos" i],
+            a[title*="Paradas" i],
+            a[title="Hype" i],
+            [aria-label*="Trending" i],
+            [aria-label*="Tendencias" i],
+            [aria-label*="Em alta" i],
+            [aria-label*="Charts" i],
+            [aria-label*="Listas de éxitos" i],
+            [aria-label*="Paradas" i]
+          )
+        ),
+        :is(ytd-rich-section-renderer, ytd-rich-shelf-renderer, yt-chip-cloud-chip-renderer, yt-chip-cloud-chip-view-model):has(
+          a:is(
+            [href*="/feed/trending"],
+            [href*="/feed/hype"],
+            [href*="/feed/charts"],
+            [href*="charts.youtube.com"]
+          )
+        ) {
           display: none !important;
         }
       `);
@@ -852,135 +920,58 @@ globalThis.Libertad = globalThis.Libertad || {};
       rules.push(`
         [data-libertad-hidden-chat="true"],
         #chat,
-        #chat.ytd-watch-flexy,
         #chat-container,
-        #chat-container.ytd-watch-flexy,
         ytd-watch-flexy #chat,
         ytd-watch-flexy #chat-container,
-        ytd-watch-flexy[flexy-chat-collapsed_] #chat,
-        ytd-watch-flexy[chat-collapsed] #chat,
-        ytd-watch-flexy[flexy-chat-collapsed_] #chat-container,
-        ytd-watch-flexy[chat-collapsed] #chat-container,
         ytd-live-chat-frame,
-        ytd-live-chat-frame[collapsed],
         iframe#chatframe,
         iframe[src*="live_chat"],
         ytd-live-chat-renderer,
         yt-live-chat-renderer,
-        ytd-engagement-panel-section-list-renderer[target-id*="chat"],
-        ytd-engagement-panel-section-list-renderer[target-id="chat-container"],
-        ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-live-chat"],
-        ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-live-chat-replay"],
-        ytd-engagement-panel-section-list-renderer[target-id*="live-chat"],
-        ytd-engagement-panel-section-list-renderer[target-id*="chat-replay"],
-        ytd-engagement-panel-section-list-renderer:has(iframe[src*="live_chat"]),
-        ytd-engagement-panel-section-list-renderer:has(ytd-live-chat-frame),
-        ytd-engagement-panel-section-list-renderer:has(#chat),
-        ytd-engagement-panel-section-list-renderer:has(#show-hide-button),
-        #panels:has(ytd-live-chat-frame),
-        #panels:has([target-id*="chat"]),
-        #panels:has([target-id*="live-chat"]),
-        #panels:has([target-id*="chat-replay"]),
-        #panels:has(iframe[src*="live_chat"]),
-        #panels:has(#chat),
-        #panels-full-bleed-container:has(#chat),
-        #panels-full-bleed-container:has(ytd-live-chat-frame),
         #show-hide-button,
-        ytd-live-chat-frame #show-hide-button,
-        ytd-button-renderer#show-hide-button,
-        ytd-toggle-button-renderer#show-hide-button,
-        ytd-item-section-renderer:has(#show-hide-button),
-        ytd-item-section-renderer:has(ytd-live-chat-frame),
-        ytd-item-section-renderer:has(#chat),
-        ytd-item-section-renderer:has([target-id*="chat"]),
         .ytp-live-chat-button,
-        [target-id="chat-container"],
-        [target-id="engagement-panel-live-chat-replay"],
-        [target-id="engagement-panel-live-chat"],
-        [target-id*="chat-replay"],
-        [target-id*="live-chat"],
-        ytd-button-renderer[target-id*="chat"],
-        ytd-button-renderer[target-id*="live-chat"],
-        ytd-button-renderer[target-id*="chat-replay"],
-        ytd-button-renderer:has([target-id*="chat"]),
-        ytd-button-renderer:has([target-id*="live-chat"]),
-        ytd-button-renderer:has([target-id*="chat-replay"]),
-        yt-button-shape:has([target-id*="chat"]),
-        yt-button-shape:has([target-id*="live-chat"]),
-        yt-button-shape:has([target-id*="chat-replay"]),
-        yt-button-view-model:has([target-id*="chat"]),
-        yt-button-view-model:has([target-id*="live-chat"]),
-        yt-button-view-model:has([target-id*="chat-replay"]),
-        button[aria-label*="live chat" i],
-        button[aria-label*="chat replay" i],
-        button[aria-label*="repetición del chat" i],
-        button[aria-label*="repetición de chat" i],
-        button[aria-label*="reprise do chat" i],
-        button[aria-label*="chat en vivo" i],
-        button[aria-label*="chat ao vivo" i],
-        ytd-button-renderer:has(button[aria-label*="live chat" i]),
-        ytd-button-renderer:has(button[aria-label*="chat replay" i]),
-        ytd-button-renderer:has(button[aria-label*="repetición del chat" i]),
-        ytd-button-renderer:has(button[aria-label*="repetición de chat" i]),
-        ytd-button-renderer:has(button[aria-label*="reprise do chat" i]),
-        ytd-button-renderer:has(button[aria-label*="chat en vivo" i]),
-        ytd-button-renderer:has(button[aria-label*="chat ao vivo" i]),
-        yt-button-shape:has(button[aria-label*="live chat" i]),
-        yt-button-shape:has(button[aria-label*="chat replay" i]),
-        yt-button-shape:has(button[aria-label*="repetición del chat" i]),
-        yt-button-shape:has(button[aria-label*="repetición de chat" i]),
-        yt-button-shape:has(button[aria-label*="reprise do chat" i]),
-        yt-button-shape:has(button[aria-label*="chat en vivo" i]),
-        yt-button-shape:has(button[aria-label*="chat ao vivo" i]),
-        yt-button-view-model:has(button[aria-label*="live chat" i]),
-        yt-button-view-model:has(button[aria-label*="chat replay" i]),
-        yt-button-view-model:has(button[aria-label*="repetición del chat" i]),
-        yt-button-view-model:has(button[aria-label*="repetición de chat" i]),
-        yt-button-view-model:has(button[aria-label*="reprise do chat" i]),
-        yt-button-view-model:has(button[aria-label*="chat en vivo" i]),
-        yt-button-view-model:has(button[aria-label*="chat ao vivo" i]),
-        yt-chip-cloud-chip-renderer:has([aria-label*="live chat" i]),
-        yt-chip-cloud-chip-renderer:has([aria-label*="chat replay" i]),
-        yt-chip-cloud-chip-renderer:has([aria-label*="repetición del chat" i]),
-        yt-chip-cloud-chip-renderer:has([aria-label*="repetición de chat" i]),
-        yt-chip-cloud-chip-renderer:has([aria-label*="chat en vivo" i]),
-        yt-chip-cloud-chip-renderer:has([aria-label*="chat ao vivo" i]),
-        tp-yt-paper-tab:has([aria-label*="live chat" i]),
-        tp-yt-paper-tab:has([aria-label*="chat replay" i]),
-        tp-yt-paper-tab:has([aria-label*="repetición del chat" i]),
-        tp-yt-paper-tab:has([aria-label*="chat en vivo" i]),
-        tp-yt-paper-tab:has([aria-label*="chat ao vivo" i]),
-        yt-tab-shape:has([aria-label*="live chat" i]),
-        yt-tab-shape:has([aria-label*="chat replay" i]),
-        yt-tab-shape:has([aria-label*="repetición del chat" i]),
-        yt-tab-shape:has([aria-label*="chat en vivo" i]),
-        yt-tab-shape:has([aria-label*="chat ao vivo" i]),
+        [target-id*="chat"],
+        ytd-engagement-panel-section-list-renderer:has(:is(iframe[src*="live_chat"], ytd-live-chat-frame, #chat, #show-hide-button)),
+        #panels:has(:is(ytd-live-chat-frame, [target-id*="chat"], iframe[src*="live_chat"], #chat)),
+        #panels-full-bleed-container:has(:is(#chat, ytd-live-chat-frame)),
+        ytd-item-section-renderer:has(:is(#show-hide-button, ytd-live-chat-frame, #chat, [target-id*="chat"])),
+        :is(ytd-button-renderer, yt-button-shape, yt-button-view-model):has([target-id*="chat"]),
+        button:is(
+          [aria-label*="live chat" i],
+          [aria-label*="chat replay" i],
+          [aria-label*="repetición del chat" i],
+          [aria-label*="repetición de chat" i],
+          [aria-label*="reprise do chat" i],
+          [aria-label*="chat en vivo" i],
+          [aria-label*="chat ao vivo" i]
+        ),
+        :is(ytd-button-renderer, yt-button-shape, yt-button-view-model, yt-chip-cloud-chip-renderer, tp-yt-paper-tab, yt-tab-shape):has(
+          :is(
+            [aria-label*="live chat" i],
+            [aria-label*="chat replay" i],
+            [aria-label*="repetición del chat" i],
+            [aria-label*="repetición de chat" i],
+            [aria-label*="reprise do chat" i],
+            [aria-label*="chat en vivo" i],
+            [aria-label*="chat ao vivo" i]
+          )
+        ),
 
         /* Live Chat Replay Teaser / Companion Box beside video description */
-        #teaser-carousel:has(yt-text-carousel-item-view-model),
-        #teaser-carousel:has([aria-label*="chat" i]),
-        #teaser-carousel:has([aria-label*="repetición" i]),
-        #teaser-carousel:has([aria-label*="reprise" i]),
-        #teaser-carousel:has(button[aria-label*="chat" i]),
-        #teaser-carousel:has([class*="ytTextCarouselItemViewModel"]),
-        yt-video-metadata-carousel-view-model[aria-label*="chat" i],
-        yt-video-metadata-carousel-view-model[aria-label*="repetición" i],
-        yt-video-metadata-carousel-view-model[aria-label*="reprise" i],
-        yt-video-metadata-carousel-view-model:has(yt-text-carousel-item-view-model),
-        yt-video-metadata-carousel-view-model:has([aria-label*="chat" i]),
-        yt-video-metadata-carousel-view-model:has([aria-label*="repetición" i]),
-        yt-video-metadata-carousel-view-model:has([aria-label*="reprise" i]),
-        yt-video-metadata-carousel-view-model:has([class*="ytTextCarouselItemViewModel"]),
-        .ytVideoMetadataCarouselViewModelHost[aria-label*="chat" i],
-        .ytVideoMetadataCarouselViewModelHost[aria-label*="repetición" i],
-        .ytVideoMetadataCarouselViewModelHost[aria-label*="reprise" i],
-        .ytVideoMetadataCarouselViewModelHost:has(yt-text-carousel-item-view-model),
-        .ytVideoMetadataCarouselViewModelHost:has([class*="ytTextCarouselItemViewModel"]),
-        yt-carousel-item-view-model:has(yt-text-carousel-item-view-model),
-        yt-carousel-item-view-model:has([aria-label*="chat" i]),
-        yt-carousel-item-view-model:has([aria-label*="repetición" i]),
-        yt-carousel-item-view-model:has([aria-label*="reprise" i]),
-        yt-carousel-item-view-model:has([class*="ytTextCarouselItemViewModel"]),
+        :is(#teaser-carousel, yt-video-metadata-carousel-view-model, .ytVideoMetadataCarouselViewModelHost, yt-carousel-item-view-model):has(
+          :is(
+            yt-text-carousel-item-view-model,
+            [aria-label*="chat" i],
+            [aria-label*="repetición" i],
+            [aria-label*="reprise" i],
+            [class*="ytTextCarouselItemViewModel"]
+          )
+        ),
+        :is(yt-video-metadata-carousel-view-model, .ytVideoMetadataCarouselViewModelHost):is(
+          [aria-label*="chat" i],
+          [aria-label*="repetición" i],
+          [aria-label*="reprise" i]
+        ),
         yt-text-carousel-item-view-model,
         .ytTextCarouselItemViewModelHost {
           display: none !important;
@@ -1506,6 +1497,8 @@ globalThis.Libertad = globalThis.Libertad || {};
   function resetStylesNavigation() {
     lastNonChatWatchUrl = null;
     lastAutoplayHandledUrl = null;
+    clearHypeScanTimer();
+    restoreHypeElements();
     // Give the persistent sidebar entries a fresh chance on every route.
     const checkedEntries = document.querySelectorAll(
       '[data-libertad-watchplay-checked]',
@@ -2048,6 +2041,210 @@ globalThis.Libertad = globalThis.Libertad || {};
     } catch (_) {}
   }
 
+  // Reversible DOM cleaner for YouTube Hype button and hype points metrics
+  function isHypeActionLabel(str) {
+    if (!str || typeof str !== 'string') return false;
+    const clean = str.replace(/\s+/g, ' ').trim().toLowerCase();
+    return (
+      /^(?:hype|hypear|dar hype|hypar|impulsar)(?:\b|$)|^ハイプ/.test(clean) ||
+      /\bhype\s+(?:this\s+)?video\b/.test(clean) ||
+      /\bdar\s+hype\b/.test(clean)
+    );
+  }
+
+  function isHypePointsText(str) {
+    if (!str || typeof str !== 'string') return false;
+    const clean = str.replace(/\s+/g, ' ').trim().toLowerCase();
+    return (
+      /\bhype\s*points?\b/.test(clean) ||
+      /\bpuntos?\s+de\s+hype\b/.test(clean) ||
+      /\bpontos?\s+de\s+hype\b/.test(clean) ||
+      /\bpoints?\s+hype\b/.test(clean) ||
+      /\bhype-?punkte\b/.test(clean) ||
+      /ハイプ/.test(clean) ||
+      /^\d[\d.,]*\s*[kmb]?\s+hypes?$/.test(clean)
+    );
+  }
+
+  function restoreHypeElements() {
+    const tagged = document.querySelectorAll('[data-libertad-hype="true"]');
+    for (let i = 0; i < tagged.length; i++) {
+      tagged[i].removeAttribute('data-libertad-hype');
+      tagged[i].classList.remove('libertad-force-hide');
+    }
+  }
+
+  function cleanHype(settings) {
+    if (!settings?.hideHype) {
+      restoreHypeElements();
+      return;
+    }
+
+    const isWatch =
+      window.location.pathname.startsWith('/watch') ||
+      window.location.pathname.startsWith('/live') ||
+      Boolean(
+        document.querySelector('ytd-watch-metadata, watch-metadata-view-model'),
+      );
+
+    if (!isWatch) {
+      restoreHypeElements();
+      return;
+    }
+
+    try {
+      const matches = new Set();
+
+      // 1. Action bar buttons scoped to action containers
+      const actionButtons = document.querySelectorAll(
+        '#actions yt-button-view-model, #actions button-view-model, #actions ytd-button-renderer, #actions yt-button-shape, ' +
+          'ytd-watch-metadata ytd-menu-renderer yt-button-view-model, ytd-watch-metadata ytd-menu-renderer button-view-model, ' +
+          'ytd-watch-metadata ytd-menu-renderer ytd-button-renderer, ytd-watch-metadata ytd-menu-renderer yt-button-shape, ' +
+          'watch-metadata-view-model ytd-menu-renderer yt-button-view-model, watch-metadata-view-model ytd-menu-renderer button-view-model, ' +
+          'watch-metadata-view-model ytd-menu-renderer ytd-button-renderer, watch-metadata-view-model ytd-menu-renderer yt-button-shape',
+      );
+      for (let i = 0; i < actionButtons.length; i++) {
+        const el = actionButtons[i];
+        if (
+          el.closest(
+            'segmented-like-dislike-button-view-model, like-button-view-model, dislike-button-view-model, #owner, #subscribe-button',
+          )
+        ) {
+          continue;
+        }
+        const nestedBtn = el.querySelector('button');
+        if (
+          isHypeActionLabel(el.textContent) ||
+          isHypeActionLabel(el.getAttribute('aria-label')) ||
+          isHypeActionLabel(el.getAttribute('title')) ||
+          (nestedBtn &&
+            (isHypeActionLabel(nestedBtn.getAttribute('aria-label')) ||
+              isHypeActionLabel(nestedBtn.getAttribute('title'))))
+        ) {
+          matches.add(
+            el.closest('yt-button-view-model, ytd-button-renderer') || el,
+          );
+        }
+      }
+
+      // 2. Overflow menu items
+      const menuItems = document.querySelectorAll(
+        'ytd-menu-popup-renderer ytd-menu-service-item-renderer, ytd-menu-popup-renderer ytd-menu-navigation-item-renderer, ' +
+          'ytd-menu-popup-renderer yt-list-item-view-model, ytd-menu-popup-renderer tp-yt-paper-item',
+      );
+      for (let i = 0; i < menuItems.length; i++) {
+        const item = menuItems[i];
+        const nestedBtn = item.querySelector('button, [role="menuitem"]');
+        if (
+          isHypeActionLabel(item.textContent) ||
+          isHypeActionLabel(item.getAttribute('aria-label')) ||
+          isHypeActionLabel(item.getAttribute('title')) ||
+          (nestedBtn &&
+            (isHypeActionLabel(nestedBtn.getAttribute('aria-label')) ||
+              isHypeActionLabel(nestedBtn.getAttribute('title'))))
+        ) {
+          matches.add(item);
+        }
+      }
+
+      // 3. Collapsed info line hype points
+      const infoCandidates = document.querySelectorAll(
+        'ytd-watch-info-text span, ytd-watch-info-text a, ytd-watch-info-text yt-badge-shape, ytd-watch-info-text badge-shape, ytd-watch-info-text ytd-badge-supported-renderer, ytd-watch-info-text yt-formatted-string, ' +
+          '#info-container span, #info-container a, #info-container yt-badge-shape, #info-container badge-shape, #info-container ytd-badge-supported-renderer, #info-container yt-formatted-string, ' +
+          'watch-metadata-view-model #info-container span, watch-metadata-view-model #info-container a, watch-metadata-view-model #info-container yt-badge-shape, watch-metadata-view-model #info-container badge-shape, watch-metadata-view-model #info-container ytd-badge-supported-renderer, watch-metadata-view-model #info-container yt-formatted-string',
+      );
+      for (let i = 0; i < infoCandidates.length; i++) {
+        const el = infoCandidates[i];
+        if (
+          el.id === 'info' ||
+          el.id === 'info-container' ||
+          el.tagName === 'YTD-WATCH-INFO-TEXT'
+        ) {
+          continue;
+        }
+        if (!isHypePointsText(el.textContent)) continue;
+        let hasNonHypeChild = false;
+        if (el.childElementCount > 0) {
+          for (let j = 0; j < el.children.length; j++) {
+            const childText = (el.children[j].textContent || '').trim();
+            if (
+              childText &&
+              !isHypePointsText(childText) &&
+              !/^\d[\d.,]*\s*[kmb]?$/i.test(childText)
+            ) {
+              hasNonHypeChild = true;
+              break;
+            }
+          }
+        }
+        if (hasNonHypeChild) continue;
+        matches.add(el);
+        const prev = el.previousElementSibling;
+        if (prev && prev.tagName === 'SPAN') {
+          const prevText = (prev.textContent || '').trim();
+          if (prevText === '' || prevText === '•' || prevText === '·') {
+            matches.add(prev);
+          }
+        }
+      }
+
+      // 4. Expanded description factoids
+      const factoids = document.querySelectorAll(
+        'ytd-watch-metadata ytd-factoid-renderer, ytd-watch-metadata factoid-renderer, ' +
+          'watch-metadata-view-model ytd-factoid-renderer, watch-metadata-view-model factoid-renderer, ' +
+          '#description ytd-factoid-renderer, #description factoid-renderer, ' +
+          'ytd-video-description-header-renderer ytd-factoid-renderer, ytd-video-description-header-renderer factoid-renderer',
+      );
+      for (let i = 0; i < factoids.length; i++) {
+        if (isHypePointsText(factoids[i].textContent)) {
+          matches.add(factoids[i]);
+        }
+      }
+
+      // Reconcile tagged elements so SPA-recycled nodes are unhidden if reused
+      const currentlyTagged = document.querySelectorAll(
+        '[data-libertad-hype="true"]',
+      );
+      for (let i = 0; i < currentlyTagged.length; i++) {
+        const node = currentlyTagged[i];
+        if (!matches.has(node)) {
+          node.removeAttribute('data-libertad-hype');
+          node.classList.remove('libertad-force-hide');
+        }
+      }
+      matches.forEach((node) => {
+        if (node.getAttribute('data-libertad-hype') !== 'true') {
+          node.setAttribute('data-libertad-hype', 'true');
+        }
+        node.classList.add('libertad-force-hide');
+      });
+    } catch (_) {}
+  }
+
+  let hypeScanTimer = null;
+  let pendingHypeSettings = null;
+
+  function clearHypeScanTimer() {
+    if (hypeScanTimer) {
+      clearTimeout(hypeScanTimer);
+      hypeScanTimer = null;
+    }
+    pendingHypeSettings = null;
+  }
+
+  function scheduleHypeClean(settings) {
+    pendingHypeSettings = settings;
+    if (hypeScanTimer) return;
+    hypeScanTimer = setTimeout(() => {
+      hypeScanTimer = null;
+      const targetSettings = pendingHypeSettings;
+      pendingHypeSettings = null;
+      if (targetSettings) {
+        cleanHype(targetSettings);
+      }
+    }, 300);
+  }
+
   // Physical DOM switch sync for Autoplay suppression
   function cleanAutoplay(settings) {
     // Clicking the native autoplay toggle is a player state change: it must
@@ -2162,6 +2359,8 @@ globalThis.Libertad = globalThis.Libertad || {};
       // the player state changes wait for the hydrated pass.
       moduleHydrated = !(ctx && ctx.hydrated === false);
       applyStyles(settings);
+      clearHypeScanTimer();
+      cleanHype(settings);
       cleanLiveChat(settings);
       cleanExplore(settings);
       cleanAutoplay(settings);
@@ -2183,6 +2382,8 @@ globalThis.Libertad = globalThis.Libertad || {};
         stylesLastFlexySyncedHref = window.location.href;
         resetStylesNavigation();
         applyStyles(settings);
+        clearHypeScanTimer();
+        cleanHype(settings);
         cleanLiveChat(settings);
         cleanExplore(settings);
         cleanAutoplay(settings);
@@ -2215,6 +2416,8 @@ globalThis.Libertad = globalThis.Libertad || {};
         if (!relevant) return;
       }
       applyStyles(newSettings);
+      clearHypeScanTimer();
+      cleanHype(newSettings);
       cleanLiveChat(newSettings);
       cleanExplore(newSettings);
       cleanAutoplay(newSettings);
@@ -2251,6 +2454,9 @@ globalThis.Libertad = globalThis.Libertad || {};
           stylesLastFlexySyncedHref = activeHref;
           cleanSidebar(settings);
         }
+        if (settings?.hideHype) {
+          scheduleHypeClean(settings);
+        }
         if (settings?.hideAutoplay) {
           cleanAutoplay(settings);
         }
@@ -2265,6 +2471,7 @@ globalThis.Libertad = globalThis.Libertad || {};
       resetStylesNavigation();
 
       // Restore every DOM mutation this module performed
+      restoreHypeElements();
       restoreLiveChatElements();
       cleanExplore({ hideExplore: false });
       restoreAutoplayIfSuppressed();
@@ -2276,6 +2483,7 @@ globalThis.Libertad = globalThis.Libertad || {};
       cachedStylesheetCss = '';
 
       // Cancel pending timers last: the restore passes above may schedule one
+      clearHypeScanTimer();
       if (chatResizeTimer) {
         clearTimeout(chatResizeTimer);
         chatResizeTimer = null;

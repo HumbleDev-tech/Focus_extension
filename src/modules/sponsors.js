@@ -529,19 +529,26 @@ globalThis.Libertad = globalThis.Libertad || {};
       return;
     }
 
+    if (isAdPlaying()) {
+      if (container) container.remove();
+      activeSponsorContainer = null;
+      lastRenderedSponsorKey = '';
+      return;
+    }
+
     const video = getVideoElement();
-    const duration =
-      currentSponsorVideoDuration ||
-      (video && Number.isFinite(video.duration) && video.duration > 0
+    const liveDuration =
+      video && Number.isFinite(video.duration) && video.duration > 0
         ? video.duration
-        : 0);
+        : 0;
+    const duration = liveDuration || currentSponsorVideoDuration;
 
     if (!duration || duration <= 0) {
       return;
     }
 
-    if (!currentSponsorVideoDuration && duration > 0) {
-      currentSponsorVideoDuration = duration;
+    if (liveDuration > 0) {
+      currentSponsorVideoDuration = liveDuration;
     }
 
     const renderKey = `${currentSponsorVideoId}_${duration}_${currentSponsorSegments.length}`;
@@ -729,7 +736,7 @@ globalThis.Libertad = globalThis.Libertad || {};
         const hasSegments = currentSponsorSegments.length > 0;
         // One ad probe per tick: the probe walks the ad overlay DOM and
         // forces visibility checks, and it used to run up to three times.
-        const adPlaying = isAdPlaying();
+        const adPlaying = hasSegments ? isAdPlaying() : false;
         if (hasSegments && adPlaying) return;
 
         const now = Date.now();
@@ -928,8 +935,10 @@ globalThis.Libertad = globalThis.Libertad || {};
             !res ||
             !res.success
           ) {
-            // Transient failure: retry a couple of times before giving up.
-            scheduleSponsorRetry(videoId);
+            if (!res?.rateLimited) {
+              // Transient failure: retry a couple of times before giving up.
+              scheduleSponsorRetry(videoId);
+            }
             return;
           }
 
@@ -981,7 +990,12 @@ globalThis.Libertad = globalThis.Libertad || {};
           clearSponsorRetry();
 
           const video = getVideoElement();
-          if (video && Number.isFinite(video.duration) && video.duration > 0) {
+          if (
+            !isAdPlaying() &&
+            video &&
+            Number.isFinite(video.duration) &&
+            video.duration > 0
+          ) {
             currentSponsorVideoDuration = video.duration;
           }
 

@@ -5,7 +5,7 @@ async function injectYouTubeTabs() {
   if (!chrome.scripting || !chrome.tabs) return;
   try {
     const ytTabs = await chrome.tabs.query({
-      url: ['*://*.youtube.com/*', '*://youtube.com/*'],
+      url: ['*://www.youtube.com/*', '*://youtube.com/*'],
     });
     const contentScriptFiles = [
       'constants.js',
@@ -51,13 +51,15 @@ chrome.runtime.onStartup.addListener(async () => {
   // 1. Ensure local storage integrity and cross-storage migration on browser launch
   if (chrome.storage?.local) {
     chrome.storage.local.get(null, (localSaved) => {
-      if (!localSaved || Object.keys(localSaved).length === 0) {
+      const cleanLocal = stripInternalKeys(localSaved);
+      if (!cleanLocal || Object.keys(cleanLocal).length === 0) {
         if (chrome.storage?.sync) {
           chrome.storage.sync.get(null, (syncSaved) => {
-            if (syncSaved && Object.keys(syncSaved).length > 0) {
+            const cleanSync = stripInternalKeys(syncSaved);
+            if (cleanSync && Object.keys(cleanSync).length > 0) {
               // Never migrate internal UI label keys back into local storage
-              delete syncSaved.descKey;
-              chrome.storage.local.set(stripInternalKeys(syncSaved));
+              delete cleanSync.descKey;
+              chrome.storage.local.set(cleanSync);
             } else {
               chrome.storage.local.set(DEFAULT_SETTINGS);
               chrome.storage.sync.set(DEFAULT_SETTINGS, () => {
@@ -77,7 +79,8 @@ chrome.runtime.onStartup.addListener(async () => {
 
 chrome.runtime.onInstalled.addListener(async (details) => {
   const syncStorage = (saved) => {
-    if (!saved || Object.keys(saved).length === 0) {
+    const cleanSaved = stripInternalKeys(saved);
+    if (!cleanSaved || Object.keys(cleanSaved).length === 0) {
       if (chrome.storage?.local) chrome.storage.local.set(DEFAULT_SETTINGS);
       if (chrome.storage?.sync) {
         chrome.storage.sync.set(DEFAULT_SETTINGS, () => {
@@ -88,7 +91,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
       }
       return;
     }
-    const currentPreset = saved.preset || 'balanced';
+    const currentPreset = cleanSaved.preset || 'balanced';
     const presetTemplate =
       currentPreset === 'custom'
         ? {}
@@ -135,7 +138,8 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 
   if (chrome.storage?.local) {
     chrome.storage.local.get(null, (localSaved) => {
-      if (localSaved && Object.keys(localSaved).length > 0) {
+      const cleanLocal = stripInternalKeys(localSaved);
+      if (cleanLocal && Object.keys(cleanLocal).length > 0) {
         syncStorage(localSaved);
       } else if (chrome.storage?.sync) {
         chrome.storage.sync.get(null, (syncSaved) => {
@@ -186,6 +190,44 @@ const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
 const inFlightDislikes = new Map();
 const inFlightTitles = new Map();
 const inFlightSponsors = new Map();
+const apiCooldownUntil = {
+  dislikes: 0,
+  titles: 0,
+  sponsors: 0,
+};
+
+function parseRetryAfterMs(res, fallbackMs) {
+  const raw = res?.headers?.get?.('Retry-After');
+  if (!raw) return fallbackMs;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1000, 120000);
+  }
+  const dateMs = Date.parse(raw);
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now();
+    if (delta > 0) return Math.min(delta, 120000);
+  }
+  return fallbackMs;
+}
+
+async function sha256HexPrefix(videoId, length = 4) {
+  if (typeof crypto === 'undefined' || !crypto.subtle?.digest) {
+    return null;
+  }
+  try {
+    const data = new TextEncoder().encode(videoId);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+    const bytes = new Uint8Array(hashBuffer);
+    let hex = '';
+    for (let i = 0; i < bytes.length && hex.length < length; i++) {
+      hex += bytes[i].toString(16).padStart(2, '0');
+    }
+    return hex.slice(0, length);
+  } catch (_) {
+    return null;
+  }
+}
 
 function setBoundedCache(cache, key, value) {
   if (cache.size >= MAX_SW_CACHE_SIZE) {
@@ -195,44 +237,65 @@ function setBoundedCache(cache, key, value) {
   cache.set(key, value);
 }
 
-async function pruneSessionStorage(prefix) {
-  if (!chrome.storage?.session) return;
-  try {
-    const indexKey = `${prefix}__keys_index`;
-    const res = await chrome.storage.session.get(indexKey);
-    let keys = Array.isArray(res?.[indexKey]) ? res[indexKey] : [];
-    if (keys.length > MAX_SW_CACHE_SIZE) {
-      const toRemove = keys.slice(0, keys.length - MAX_SW_CACHE_SIZE);
-      keys = keys.slice(keys.length - MAX_SW_CACHE_SIZE);
-      await chrome.storage.session.remove(toRemove);
-      await chrome.storage.session.set({ [indexKey]: keys });
-    }
-  } catch (_) {}
+const sessionKeyIndices = new Map();
+const sessionIndexLoads = new Map();
+const sessionIndexFlushTimers = new Map();
+
+function loadSessionIndex(prefix) {
+  if (!chrome.storage?.session) return Promise.resolve([]);
+  if (sessionKeyIndices.has(prefix)) {
+    return Promise.resolve(sessionKeyIndices.get(prefix));
+  }
+  if (sessionIndexLoads.has(prefix)) {
+    return sessionIndexLoads.get(prefix);
+  }
+  const indexKey = `${prefix}__keys_index`;
+  const loadPromise = chrome.storage.session
+    .get(indexKey)
+    .then((res) => {
+      const keys = Array.isArray(res?.[indexKey]) ? [...res[indexKey]] : [];
+      sessionKeyIndices.set(prefix, keys);
+      return keys;
+    })
+    .catch(() => {
+      const fallback = [];
+      sessionKeyIndices.set(prefix, fallback);
+      return fallback;
+    })
+    .finally(() => {
+      sessionIndexLoads.delete(prefix);
+    });
+  sessionIndexLoads.set(prefix, loadPromise);
+  return loadPromise;
 }
 
-const sessionKeyQueues = new Map();
+function scheduleSessionIndexFlush(prefix) {
+  if (!chrome.storage?.session) return;
+  if (sessionIndexFlushTimers.has(prefix)) return;
+  const timer = setTimeout(() => {
+    sessionIndexFlushTimers.delete(prefix);
+    const keys = sessionKeyIndices.get(prefix);
+    if (!keys) return;
+    const indexKey = `${prefix}__keys_index`;
+    chrome.storage.session.set({ [indexKey]: keys }).catch(() => {});
+  }, 500);
+  sessionIndexFlushTimers.set(prefix, timer);
+}
 
-function recordSessionKey(prefix, storageKey) {
-  if (!chrome.storage?.session) return Promise.resolve();
-  const prevPromise = sessionKeyQueues.get(prefix) || Promise.resolve();
-  const nextPromise = prevPromise
-    .catch(() => {})
-    .then(async () => {
-      try {
-        const indexKey = `${prefix}__keys_index`;
-        const res = await chrome.storage.session.get(indexKey);
-        const keys = Array.isArray(res?.[indexKey]) ? res[indexKey] : [];
-        if (!keys.includes(storageKey)) {
-          keys.push(storageKey);
-          await chrome.storage.session.set({ [indexKey]: keys });
-        }
-        if (keys.length > MAX_SW_CACHE_SIZE + 10) {
-          await pruneSessionStorage(prefix);
-        }
-      } catch (_) {}
-    });
-  sessionKeyQueues.set(prefix, nextPromise);
-  return nextPromise;
+async function recordSessionKey(prefix, storageKey) {
+  if (!chrome.storage?.session) return;
+  try {
+    const keys = await loadSessionIndex(prefix);
+    if (!keys.includes(storageKey)) {
+      keys.push(storageKey);
+      if (keys.length > MAX_SW_CACHE_SIZE + 10) {
+        const overflow = keys.length - MAX_SW_CACHE_SIZE;
+        const toRemove = keys.splice(0, overflow);
+        chrome.storage.session.remove(toRemove).catch(() => {});
+      }
+      scheduleSessionIndexFlush(prefix);
+    }
+  } catch (_) {}
 }
 
 async function getFromCache(cacheMap, prefix, key) {
@@ -285,7 +348,7 @@ async function setToCache(cacheMap, prefix, key, value) {
     try {
       const storageKey = `${prefix}_${key}`;
       await chrome.storage.session.set({ [storageKey]: entry });
-      await recordSessionKey(prefix, storageKey);
+      recordSessionKey(prefix, storageKey);
     } catch (_) {}
   }
 }
@@ -315,6 +378,15 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         return;
       }
 
+      if (Date.now() < apiCooldownUntil.dislikes) {
+        sendResponse({
+          success: false,
+          rateLimited: true,
+          error: 'Rate limited',
+        });
+        return;
+      }
+
       const fetchPromise = (async () => {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 10000);
@@ -322,9 +394,14 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         try {
           const res = await fetch(
             `https://returnyoutubedislikeapi.com/votes?videoId=${encodeURIComponent(videoId)}`,
-            { signal: controller.signal },
+            { signal: controller.signal, credentials: 'omit' },
           );
           clearTimeout(timeoutId);
+          if (res.status === 429) {
+            apiCooldownUntil.dislikes =
+              Date.now() + parseRetryAfterMs(res, 60000);
+            return { success: false, rateLimited: true, error: 'HTTP 429' };
+          }
           if (res.status === 404) {
             const notFoundPayload = { notFound: true, ts: Date.now() };
             await setToCache(
@@ -381,6 +458,15 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         return;
       }
 
+      if (Date.now() < apiCooldownUntil.titles) {
+        sendResponse({
+          success: false,
+          rateLimited: true,
+          error: 'Rate limited',
+        });
+        return;
+      }
+
       const fetchPromise = (async () => {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 6000);
@@ -388,8 +474,16 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         try {
           // YouTube oEmbed endpoint returns untranslated original title
           const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + videoId)}&format=json`;
-          const res = await fetch(oembedUrl, { signal: controller.signal });
+          const res = await fetch(oembedUrl, {
+            signal: controller.signal,
+            credentials: 'omit',
+          });
           clearTimeout(timeoutId);
+          if (res.status === 429) {
+            apiCooldownUntil.titles =
+              Date.now() + parseRetryAfterMs(res, 30000);
+            return { success: false, rateLimited: true, error: 'HTTP 429' };
+          }
           if (res.status === 404) {
             const notFoundPayload = {
               success: false,
@@ -402,6 +496,9 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
           }
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
+          if (!data || typeof data.title !== 'string' || !data.title.trim()) {
+            throw new Error('Malformed oEmbed response');
+          }
           const payload = {
             success: true,
             data: {
@@ -449,6 +546,15 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         return;
       }
 
+      if (Date.now() < apiCooldownUntil.sponsors) {
+        sendResponse({
+          success: false,
+          rateLimited: true,
+          error: 'Rate limited',
+        });
+        return;
+      }
+
       const fetchPromise = (async () => {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 15000);
@@ -463,11 +569,22 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
           'music_offtopic',
         ]);
         const actionTypes = JSON.stringify(['skip']);
-        const url = `https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(videoId)}&categories=${encodeURIComponent(categories)}&actionTypes=${encodeURIComponent(actionTypes)}`;
+        const prefix = await sha256HexPrefix(videoId, 4);
+        const url = prefix
+          ? `https://sponsor.ajay.app/api/skipSegments/${prefix}?categories=${encodeURIComponent(categories)}&actionTypes=${encodeURIComponent(actionTypes)}`
+          : `https://sponsor.ajay.app/api/skipSegments?videoID=${encodeURIComponent(videoId)}&categories=${encodeURIComponent(categories)}&actionTypes=${encodeURIComponent(actionTypes)}`;
 
         try {
-          const res = await fetch(url, { signal: controller.signal });
+          const res = await fetch(url, {
+            signal: controller.signal,
+            credentials: 'omit',
+          });
           clearTimeout(timeoutId);
+          if (res.status === 429) {
+            apiCooldownUntil.sponsors =
+              Date.now() + parseRetryAfterMs(res, 60000);
+            return { success: false, rateLimited: true, error: 'HTTP 429' };
+          }
           if (res.status === 404) {
             // 404 in SponsorBlock API means no sponsor segments exist for this video
             const emptyPayload = { success: true, data: [], segments: [] };
@@ -475,8 +592,21 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
             return emptyPayload;
           }
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const rawSegments = await res.json();
-          const segmentsList = Array.isArray(rawSegments) ? rawSegments : [];
+          const rawBody = await res.json();
+          if (!Array.isArray(rawBody)) {
+            throw new Error('Malformed SponsorBlock response');
+          }
+          let segmentsList = [];
+          if (prefix) {
+            const bucket = rawBody.find(
+              (item) => item && item.videoID === videoId,
+            );
+            segmentsList = Array.isArray(bucket?.segments)
+              ? bucket.segments
+              : [];
+          } else {
+            segmentsList = rawBody;
+          }
           const payload = {
             success: true,
             data: segmentsList,

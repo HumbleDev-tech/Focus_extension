@@ -64,7 +64,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const BADGE_STORAGE_KEY = 'libertad_ver_badge';
   const BADGE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours (1 day)
 
-  let manifestVersion = '1.7.0';
+  let manifestVersion = '1.8.0';
   if (typeof chrome !== 'undefined' && chrome.runtime?.getManifest) {
     try {
       const manifest = chrome.runtime.getManifest();
@@ -162,6 +162,7 @@ document.addEventListener('DOMContentLoaded', () => {
     hideAskAi: document.getElementById('toggleAskAi'),
     hideDownload: document.getElementById('toggleDownload'),
     hideThanksClips: document.getElementById('toggleThanksClips'),
+    hideHype: document.getElementById('toggleHype'),
     hideJoinButton: document.getElementById('toggleJoinButton'),
     hideShare: document.getElementById('toggleShare'),
     hideSave: document.getElementById('toggleSave'),

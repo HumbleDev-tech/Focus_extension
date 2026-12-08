@@ -799,6 +799,9 @@
 
   const onPopState = () => {
     resetAgentNavigationState();
+    bindPlayerEvents();
+    enforceAutoplaySuppression();
+    scheduleEnforcementRoutine(100);
   };
 
   window.addEventListener('yt-navigate-finish', onNavigateFinish);

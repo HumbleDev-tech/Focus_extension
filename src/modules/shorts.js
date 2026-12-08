@@ -326,28 +326,30 @@ globalThis.Libertad = globalThis.Libertad || {};
       }
     }
 
-    // Additional deep check: text elements inside chip clouds
+    // Additional deep check: text elements inside chip clouds (only for unexamined containers)
     const textNodes = document.querySelectorAll(
       'ytd-feed-filter-chip-bar-renderer yt-formatted-string, yt-related-chip-cloud-renderer yt-formatted-string, iron-selector#chips yt-formatted-string, yt-chip-cloud-renderer yt-formatted-string, ytd-feed-filter-chip-bar-renderer span, yt-related-chip-cloud-renderer span, iron-selector#chips span, yt-chip-cloud-renderer span',
     );
     for (let j = 0; j < textNodes.length; j++) {
       const node = textNodes[j];
+      const parentChip = node.closest(
+        'yt-chip-cloud-chip-renderer, yt-chip-cloud-chip-view-model, chip-shape, yt-chip-shape, iron-selector#chips > *, #chips > *, [role="tab"]',
+      );
+      if (
+        !parentChip ||
+        parentChip.getAttribute('data-libertad-shorts-chip') === 'true' ||
+        parentChip.hasAttribute('data-libertad-shorts-checked')
+      ) {
+        continue;
+      }
       const t = (node.textContent || '')
         .replace(/[\s\u200B\u00A0\u202F\r\n\t]+/g, ' ')
         .trim()
         .toLowerCase();
       if (t === 'shorts' || t === '#shorts') {
-        const parentChip = node.closest(
-          'yt-chip-cloud-chip-renderer, yt-chip-cloud-chip-view-model, chip-shape, yt-chip-shape, iron-selector#chips > *, #chips > *, [role="tab"]',
-        );
-        if (
-          parentChip &&
-          parentChip.getAttribute('data-libertad-shorts-chip') !== 'true'
-        ) {
-          parentChip.setAttribute('data-libertad-shorts-chip', 'true');
-          parentChip.classList.add('libertad-force-hide');
-          parentChip.style.setProperty('display', 'none', 'important');
-        }
+        parentChip.setAttribute('data-libertad-shorts-chip', 'true');
+        parentChip.classList.add('libertad-force-hide');
+        parentChip.style.setProperty('display', 'none', 'important');
       }
     }
   }
